@@ -1,4 +1,4 @@
-"""Command-line interface for win-batch-rename."""
+"""Command-line interface for batch-rename."""
 from __future__ import annotations
 
 import argparse

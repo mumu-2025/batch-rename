@@ -1,23 +1,29 @@
-"""Core rename engine for win-batch-rename (standard library only).
+"""Core rename engine for batch-rename (standard library only).
 
-Works on the files directly inside one folder (non-recursive), keeps every
-file's original extension, validates names the way Windows does, detects
-conflicts case-insensitively, renames in two phases so swaps never overwrite,
-and keeps a persistent undo history in ``.win_batch_rename_undo.json``.
+Works on Windows and macOS, on the files directly inside one folder
+(non-recursive), keeps every file's original extension, validates names
+against both Windows and macOS rules, detects conflicts case-insensitively
+and independent of Unicode normalization (NFC/NFD), renames in two phases so swaps never overwrite,
+and keeps a persistent undo history in ``.batch_rename_undo.json``.
 """
 from __future__ import annotations
 
 import json
 import os
 import re
+import unicodedata
 import uuid
 from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime
 from pathlib import Path
 
-UNDO_FILE = ".win_batch_rename_undo.json"
+UNDO_FILE = ".batch_rename_undo.json"
 UNDO_VERSION = 1
 TEMP_PREFIX = ".__wbr_tmp_"
+# Older versions used this undo log name; it is still read and skipped.
+LEGACY_UNDO_FILES = (".win_batch_rename_undo.json",)
+# System metadata files that should never be renamed.
+SYSTEM_FILES = {".ds_store", "thumbs.db", "desktop.ini", UNDO_FILE, *LEGACY_UNDO_FILES}
 
 MODES = ("sequence", "replace", "affix", "template")
 SORTS = ("name", "mtime", "ext", "size")
@@ -109,8 +115,13 @@ class Plan:
 
 
 def _key(name: str) -> str:
-    """Windows compares names case-insensitively."""
-    return name.lower()
+    """Comparison key for file names.
+
+    Windows and default macOS volumes compare names case-insensitively, and
+    macOS may store accented or Chinese names in decomposed form (NFD), so
+    names are normalized to NFC first and then case-folded.
+    """
+    return unicodedata.normalize("NFC", name).casefold()
 
 
 def split_name(filename: str) -> tuple[str, str]:
@@ -144,7 +155,12 @@ def parse_extensions(text: str) -> set[str]:
 
 
 def validate_filename(name: str) -> str | None:
-    """Return an error code if *name* is not a valid Windows file name."""
+    """Return an error code if *name* is not valid on both Windows and macOS.
+
+    The macOS forbidden characters ':' and '/' are part of the Windows
+    forbidden set, and Windows reserved device names are rejected too, so a
+    name accepted here is safe on both systems.
+    """
     if not name or not name.strip():
         return "empty"
     if any(ch in FORBIDDEN_CHARS for ch in name):
@@ -169,7 +185,7 @@ def list_files(folder: Path, extensions: str = "") -> list[Path]:
     for p in folder.iterdir():
         if not p.is_file():
             continue
-        if _key(p.name) == _key(UNDO_FILE) or p.name.startswith(TEMP_PREFIX):
+        if _key(p.name) in {_key(n) for n in SYSTEM_FILES} or p.name.startswith(TEMP_PREFIX):
             continue
         if exts and split_name(p.name)[1].lower() not in exts:
             continue
@@ -404,8 +420,18 @@ def _two_phase(folder: Path, pairs: list[tuple[str, str]]) -> None:
         raise
 
 
+def _undo_path(folder: Path) -> Path:
+    """Current undo log, or the legacy one if only that exists."""
+    path = folder / UNDO_FILE
+    if not path.exists():
+        for legacy in LEGACY_UNDO_FILES:
+            if (folder / legacy).exists():
+                return folder / legacy
+    return path
+
+
 def load_history(folder: str | os.PathLike) -> list[dict]:
-    path = Path(folder) / UNDO_FILE
+    path = _undo_path(Path(folder))
     if not path.exists():
         return []
     text = path.read_text(encoding="utf-8")
@@ -420,6 +446,9 @@ def load_history(folder: str | os.PathLike) -> list[dict]:
 
 def _save_history(folder: Path, batches: list[dict]) -> None:
     path = folder / UNDO_FILE
+    for legacy in LEGACY_UNDO_FILES:
+        if (folder / legacy).exists():
+            (folder / legacy).unlink()
     if not batches:
         if path.exists():
             path.unlink()

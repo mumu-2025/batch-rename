@@ -419,3 +419,84 @@ def test_cli_preset(tmp_path):
     assert load_preset(preset).prefix == "Q"
     assert cli.main(["--folder", str(tmp_path), "--preset", str(preset), "-y"]) == 0
     assert names(tmp_path) == ["Q_001.txt"]
+
+
+# ------------------------------------------------------- Windows + macOS
+import os as _os
+import stat as _stat
+import unicodedata
+from pathlib import Path as _Path
+
+ROOT = _Path(__file__).resolve().parent.parent
+
+
+def test_skip_macos_and_windows_system_files(tmp_path):
+    make(tmp_path, ["a.txt", ".DS_Store", "Thumbs.db", "desktop.ini", ".batch_rename_undo.json",
+                    ".win_batch_rename_undo.json"])
+    assert [p.name for p in list_files(tmp_path)] == ["a.txt"]
+
+
+def test_nfc_nfd_conflict_detection(tmp_path):
+    nfc = unicodedata.normalize("NFC", "café.txt")
+    nfd = unicodedata.normalize("NFD", "café.txt")
+    assert nfc != nfd
+    make(tmp_path, ["a.txt", nfd])
+    # rename a.txt -> NFC "café.txt": same name as the existing NFD file on macOS
+    from renamer.core import Plan, PlanItem, _validate_and_resolve
+    plan = Plan(folder=tmp_path, items=[PlanItem("a.txt", nfc)])
+    _validate_and_resolve(plan, RenameOptions())
+    assert plan.items[0].status == "conflict"
+
+
+def test_nfc_nfd_duplicate_targets(tmp_path):
+    nfc = unicodedata.normalize("NFC", "简历")
+    nfd = unicodedata.normalize("NFD", "简历")
+    make(tmp_path, ["a.txt", "b.txt"])
+    from renamer.core import Plan, PlanItem, _validate_and_resolve
+    plan = Plan(folder=tmp_path, items=[PlanItem("a.txt", nfc + ".txt"), PlanItem("b.txt", nfd + ".txt")])
+    _validate_and_resolve(plan, RenameOptions())
+    assert [i.status for i in plan.items] == ["conflict", "conflict"]
+
+
+def test_nfc_nfd_group_by_stem(tmp_path):
+    stem_nfc = unicodedata.normalize("NFC", "视频é")
+    stem_nfd = unicodedata.normalize("NFD", "视频é")
+    make(tmp_path, [stem_nfc + ".mp4", stem_nfd + ".srt", "z.txt"])
+    plan = build_plan(tmp_path, RenameOptions(prefix="G", group_by_stem=True))
+    nums = {split_name(i.new)[0] for i in plan.items if not i.old.startswith("z")}
+    assert len(nums) == 1
+    assert plan.executable
+
+
+def test_macos_forbidden_characters():
+    assert validate_filename("a:b.txt") == "forbidden_char"
+    assert validate_filename("a/b.txt") == "forbidden_char"
+
+
+def test_legacy_undo_log_is_read_and_migrated(tmp_path):
+    make(tmp_path, ["a.txt"])
+    execute_plan(build_plan(tmp_path, RenameOptions(prefix="L")))
+    (tmp_path / UNDO_FILE).rename(tmp_path / ".win_batch_rename_undo.json")
+    assert len(load_history(tmp_path)) == 1
+    assert undo_last_rename(tmp_path) == 1
+    assert (tmp_path / "a.txt").exists()
+    assert not (tmp_path / ".win_batch_rename_undo.json").exists()
+    execute_plan(build_plan(tmp_path, RenameOptions(prefix="L")))
+    assert (tmp_path / ".batch_rename_undo.json").exists()
+
+
+def test_mac_launcher_exists_and_is_executable():
+    p = ROOT / "start_mac.command"
+    assert p.is_file()
+    data = p.read_bytes()
+    assert b"\r\n" not in data
+    assert data.startswith(b"#!/bin/bash")
+    if _os.name != "nt":
+        assert p.stat().st_mode & _stat.S_IXUSR
+
+
+def test_no_old_repo_name_in_docs():
+    for name in ("README.md", "README.zh.md", "README.en.md"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        assert "win-batch-rename" not in text, name
+        assert ".win_batch_rename_undo.json" not in text, name

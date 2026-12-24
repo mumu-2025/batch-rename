@@ -1,6 +1,8 @@
-"""Tkinter GUI for win-batch-rename (bilingual, Chinese by default)."""
+"""Tkinter GUI for batch-rename (bilingual, Chinese by default)."""
 from __future__ import annotations
 
+import re
+import sys
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -12,9 +14,9 @@ from .core import (
 
 TEXT = {
     "zh": {
-        "title": "批量重命名工具（多格式）",
-        "lang": "English",
-        "folder": "文件夹：", "browse": "选择…", "refresh": "预览",
+        "title": "批量重命名工具（Windows / macOS）",
+        "lang": "中文 / English",
+        "folder": "文件夹：", "browse": "选择…", "browse_title": "选择文件夹", "refresh": "预览",
         "ext": "扩展名过滤：", "ext_hint": "留空=全部格式，例如 .jpg, .png, .pdf",
         "sort": "排序：", "desc": "倒序",
         "sort_name": "名称（自然排序）", "sort_mtime": "修改时间", "sort_ext": "扩展名", "sort_size": "大小",
@@ -36,18 +38,20 @@ TEXT = {
         "st_ok": "将重命名", "st_unchanged": "不变", "st_fixed": "冲突已自动加后缀",
         "st_conflict": "冲突", "st_invalid": "名称不合法",
         "duplicate_target": "多个文件会变成同一个名字", "exists": "文件夹里已有同名文件",
-        "forbidden_char": "含 Windows 禁用字符", "trailing": "以点或空格结尾", "empty": "文件名为空",
+        "forbidden_char": "含 Windows / macOS 不允许的字符", "trailing": "以点或空格结尾", "empty": "文件名为空",
         "reserved": "Windows 保留名称", "too_long": "名称过长",
         "execute": "执行重命名", "undo": "撤销上次", "save_preset": "保存预设", "load_preset": "载入预设",
         "summary": "共 {total} 个文件，将重命名 {change} 个，问题 {bad} 个",
         "confirm": "确定要重命名 {n} 个文件吗？", "done": "已重命名 {n} 个文件。", "undone": "已撤销，恢复 {n} 个文件。",
         "nothing": "没有需要重命名的文件。", "problems": "有冲突或不合法的名称，请先处理（红色/橙色行）。",
         "no_folder": "请先选择文件夹。", "error": "出错了", "no_undo": "没有可撤销的记录。",
+        "int_error": "{field}请输入整数。", "field_start": "起始编号", "field_step": "步长", "field_padding": "位数",
+        "preset_save_title": "保存预设", "preset_load_title": "载入预设", "preset_saved": "预设已保存。",
     },
     "en": {
-        "title": "Batch Rename Tool (multi-format)",
-        "lang": "中文",
-        "folder": "Folder:", "browse": "Browse…", "refresh": "Preview",
+        "title": "Batch File Renamer (Windows / macOS)",
+        "lang": "中文 / English",
+        "folder": "Folder:", "browse": "Browse…", "browse_title": "Choose a folder", "refresh": "Preview",
         "ext": "Extensions:", "ext_hint": "Empty = all formats, e.g. .jpg, .png, .pdf",
         "sort": "Sort:", "desc": "Descending",
         "sort_name": "Name (natural)", "sort_mtime": "Modified time", "sort_ext": "Extension", "sort_size": "Size",
@@ -69,13 +73,15 @@ TEXT = {
         "st_ok": "Will rename", "st_unchanged": "Unchanged", "st_fixed": "Conflict auto-fixed",
         "st_conflict": "Conflict", "st_invalid": "Invalid name",
         "duplicate_target": "Several files would get the same name", "exists": "A file with this name already exists",
-        "forbidden_char": "Contains a character Windows forbids", "trailing": "Ends with a dot or space", "empty": "Empty name",
+        "forbidden_char": "Contains a character not allowed on Windows / macOS", "trailing": "Ends with a dot or space", "empty": "Empty name",
         "reserved": "Reserved Windows name", "too_long": "Name too long",
         "execute": "Rename", "undo": "Undo last", "save_preset": "Save preset", "load_preset": "Load preset",
         "summary": "{total} files, {change} to rename, {bad} problems",
         "confirm": "Rename {n} files?", "done": "Renamed {n} files.", "undone": "Undone, restored {n} files.",
         "nothing": "Nothing to rename.", "problems": "There are conflicts or invalid names (red/orange rows).",
         "no_folder": "Please choose a folder first.", "error": "Error", "no_undo": "Nothing to undo.",
+        "int_error": "{field} must be an integer.", "field_start": "Start", "field_step": "Step", "field_padding": "Digits",
+        "preset_save_title": "Save preset", "preset_load_title": "Load preset", "preset_saved": "Preset saved.",
     },
 }
 
@@ -84,6 +90,31 @@ SORTS = ("name", "mtime", "ext", "size")
 CASES = ("keep", "lower", "upper", "title")
 SPACES = ("keep", "underscore", "dash")
 QUICK_TEMPLATES = ("{n:03}_{name}", "{date}_{n:03}", "{today}_{name}", "{name}_{date}")
+
+# Core error messages are English; map them to the current GUI language.
+ERROR_PATTERNS = [
+    (r"^unknown sort: (.*)$", "未知的排序方式：{0}", "Unknown sort: {0}"),
+    (r"^unknown template token: (.*)$", "模板里有不认识的占位符：{0}", "Unknown template token: {0}"),
+    (r"^unknown mode: (.*)$", "未知的改名方式：{0}", "Unknown mode: {0}"),
+    (r"^unknown case mode: (.*)$", "未知的大小写选项：{0}", "Unknown case mode: {0}"),
+    (r"^unknown space mode: (.*)$", "未知的空格处理选项：{0}", "Unknown space option: {0}"),
+    (r"^step must not be 0$", "步长不能为 0。", "Step must not be 0."),
+    (r"^padding must be >= 0$", "位数不能小于 0。", "Digits must be 0 or more."),
+    (r"^find text is empty$", "请填写要查找的内容。", "Please enter the text to find."),
+    (r"^invalid regex: (.*)$", "正则表达式不正确：{0}", "Invalid regular expression: {0}"),
+    (r"^template is empty$", "请填写模板。", "Template is empty."),
+    (r"^folder not found: (.*)$", "找不到文件夹：{0}", "Folder not found: {0}"),
+    (r"^cannot read undo log: (.*)$", "无法读取撤销记录：{0}", "Cannot read the undo log: {0}"),
+    (r"^plan has conflicts or invalid names$", "有冲突或不合法的名称，未执行。", "There are conflicts or invalid names."),
+    (r"^file disappeared: (.*)$", "文件已不存在：{0}", "File no longer exists: {0}"),
+    (r"^nothing to undo$", "没有可撤销的记录。", "Nothing to undo."),
+    (r"^cannot undo, file missing: (.*)$", "无法撤销，文件已不存在：{0}", "Cannot undo, file missing: {0}"),
+    (r"^cannot undo, name already taken: (.*)$", "无法撤销，原文件名已被占用：{0}", "Cannot undo, name already taken: {0}"),
+    (r"^cannot undo, duplicate restore names$", "无法撤销，恢复后会有重名。", "Cannot undo, duplicate restore names."),
+    (r"^cannot read preset: (.*)$", "无法读取预设：{0}", "Cannot read the preset: {0}"),
+    (r"^preset must be a JSON object$", "预设文件格式不正确。", "Preset must be a JSON object."),
+]
+
 
 STATUS_COLORS = {
     "ok": "#0a7d28", "unchanged": "#777777", "fixed": "#b36b00",
@@ -97,7 +128,13 @@ def pick_font(root: tk.Misc) -> str:
         fams = set(tkfont.families(root))
     except Exception:
         fams = set()
-    for name in ("Microsoft YaHei UI", "Microsoft YaHei", "微软雅黑", "PingFang SC", "Noto Sans CJK SC", "WenQuanYi Micro Hei"):
+    if sys.platform == "darwin":
+        candidates = ("PingFang SC", "Hiragino Sans GB", "Helvetica Neue")
+    elif sys.platform.startswith("win"):
+        candidates = ("Microsoft YaHei UI", "Microsoft YaHei", "微软雅黑")
+    else:
+        candidates = ("Noto Sans CJK SC", "WenQuanYi Micro Hei", "PingFang SC", "Microsoft YaHei UI")
+    for name in candidates:
         if name in fams:
             return name
     return "TkDefaultFont"
@@ -112,6 +149,18 @@ class App:
         self._init_vars()
         self._build()
         self.refresh()
+
+    def err(self, exc: BaseException) -> str:
+        msg = str(exc)
+        if msg in (self.t("int_error").format(field=self.t("field_" + k)) for k in ("start", "step", "padding")):
+            return msg
+        if isinstance(exc, RenameError):
+            for pat, zh, en in ERROR_PATTERNS:
+                m = re.match(pat, msg)
+                if m:
+                    return (zh if self.lang == "zh" else en).format(*m.groups())
+        prefix = "系统错误：" if self.lang == "zh" else "System error: "
+        return prefix + msg
 
     def t(self, key: str) -> str:
         return TEXT[self.lang].get(key, key)
@@ -276,7 +325,7 @@ class App:
 
     # ------------------------------------------------------------- logic
     def browse(self):
-        d = filedialog.askdirectory()
+        d = filedialog.askdirectory(title=self.t("browse_title"))
         if d:
             self.v["folder"].set(d)
 
@@ -287,7 +336,7 @@ class App:
             try:
                 return int(v[key].get().strip())
             except ValueError:
-                raise RenameError(f"{key}: " + ("请输入整数" if self.lang == "zh" else "must be an integer"))
+                raise RenameError(self.t("int_error").format(field=self.t("field_" + key)))
 
         return RenameOptions(
             mode=v["mode"].get(), extensions=v["extensions"].get(),
@@ -315,7 +364,7 @@ class App:
         try:
             self.plan = build_plan(folder, self.options())
         except (RenameError, OSError) as exc:
-            self.status.config(text=f"{self.t('error')}: {exc}")
+            self.status.config(text=f"{self.t('error')}: {self.err(exc)}")
             return
         for it in self.plan.items:
             label = self.t("st_" + it.status)
@@ -342,7 +391,7 @@ class App:
         try:
             done = execute_plan(self.plan)
         except (RenameError, OSError) as exc:
-            messagebox.showerror(self.t("error"), str(exc))
+            messagebox.showerror(self.t("error"), self.err(exc))
             return
         self.refresh()
         messagebox.showinfo(self.t("title"), self.t("done").format(n=done))
@@ -358,7 +407,7 @@ class App:
                 return
             n = undo_last_rename(folder)
         except (RenameError, OSError) as exc:
-            messagebox.showerror(self.t("error"), str(exc))
+            messagebox.showerror(self.t("error"), self.err(exc))
             return
         self.refresh()
         messagebox.showinfo(self.t("title"), self.t("undone").format(n=n))
@@ -367,20 +416,25 @@ class App:
         try:
             opts = self.options()
         except RenameError as exc:
-            messagebox.showerror(self.t("error"), str(exc))
+            messagebox.showerror(self.t("error"), self.err(exc))
             return
-        p = filedialog.asksaveasfilename(defaultextension=".json", filetypes=[("JSON", "*.json")])
+        p = filedialog.asksaveasfilename(title=self.t("preset_save_title"), defaultextension=".json", filetypes=[("JSON", "*.json")])
         if p:
-            save_preset(p, opts)
+            try:
+                save_preset(p, opts)
+            except OSError as exc:
+                messagebox.showerror(self.t("error"), self.err(exc))
+                return
+            messagebox.showinfo(self.t("title"), self.t("preset_saved"))
 
     def load_preset(self):
-        p = filedialog.askopenfilename(filetypes=[("JSON", "*.json")])
+        p = filedialog.askopenfilename(title=self.t("preset_load_title"), filetypes=[("JSON", "*.json")])
         if not p:
             return
         try:
             opts = load_preset(p)
         except RenameError as exc:
-            messagebox.showerror(self.t("error"), str(exc))
+            messagebox.showerror(self.t("error"), self.err(exc))
             return
         self._suspend = True
         for k, val in opts.to_dict().items():

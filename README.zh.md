@@ -1,12 +1,12 @@
-# Win 批量重命名工具（win-batch-rename）
+# 批量重命名工具（Windows / macOS，batch-rename）
 
-一个简单的 Windows 小工具：把**同一个文件夹**里的多种格式文件（图片、文档、视频、字幕等）一次批量改名。不需要安装任何第三方库，只要有 Python 3.10 或更高版本（自带 Tkinter）即可。
+一个简单的 Windows 和 macOS 通用小工具：把**同一个文件夹**里的多种格式文件（图片、文档、视频、字幕等）一次批量改名。不需要安装任何第三方库，只要有 Python 3.10 或更高版本（自带 Tkinter）即可。
 
 [English guide](README.en.md) · [概览 / Overview](README.md)
 
 ## 功能
 
-- 只处理所选文件夹里的文件，不进入子文件夹；自动跳过撤销记录文件 `.win_batch_rename_undo.json`。
+- 只处理所选文件夹里的文件，不进入子文件夹；自动跳过撤销记录文件 `.batch_rename_undo.json`。
 - 多种格式混在一起也能改，**每个文件原来的扩展名始终保留**（如 `.jpg`、`.png`、`.pdf`、`.docx`、`.mp4`、`.srt`）。
 - 扩展名过滤：留空表示全部格式；也可以写 `.jpg, .png, .pdf` 或 `jpg png`。
 - 排序：名称（自然排序，`2.jpg` 排在 `10.jpg` 前面）、修改时间、扩展名、大小，可倒序。
@@ -19,16 +19,33 @@
 - 整理选项：大小写（不变 / 小写 / 大写 / 首字母大写）、去掉首尾空格、合并连续空格、把空格换成 `_` 或 `-`。
 - 实时预览表：原文件名、新文件名、状态，用颜色区分「将重命名 / 不变 / 冲突已自动加后缀 / 冲突 / 名称不合法」。
 - 可把当前设置保存为 JSON 预设，之后再载入。
-- 界面可一键切换 **中文 / English**，默认中文，字体优先使用微软雅黑。
+- 界面可一键切换 **中文 / English**，默认中文，字体优先使用系统中文字体：Windows 上是微软雅黑，macOS 上是苹方（PingFang SC）。
 
-## Windows 快速开始
+## 快速开始
 
-1. 下载本仓库（Code → Download ZIP）并解压。
-2. 双击 `start.bat`。
-3. 如果电脑上没有 Python 3，窗口会用中英文提示去 https://www.python.org/downloads/ 安装 Python 3.10 或更高版本，安装时请勾选 “Add python.exe to PATH”。
-4. 在窗口里点「选择…」选文件夹 → 选改名方式和设置 → 看预览 → 点「执行重命名」并确认数量。
+项目地址：https://github.com/mumu-2025/batch-rename
+
+    git clone https://github.com/mumu-2025/batch-rename.git
+
+也可以在仓库页面点 Code → Download ZIP 下载并解压。
+
+**Windows**
+
+1. 双击 `start.bat`。
+2. 如果电脑上没有 Python 3，窗口会用中英文提示去 https://www.python.org/downloads/ 安装 Python 3.10 或更高版本，安装时请勾选 “Add python.exe to PATH”。
 
 也可以直接运行：`python -m renamer`（打开界面），或 `pythonw -m renamer`（不显示黑色命令行窗口）。
+
+**macOS**
+
+1. 双击 `start_mac.command`。
+2. 如果提示没有权限，在「终端」里进入本文件夹，运行 `chmod +x start_mac.command` 后再双击。
+3. 如果 macOS 提示「无法打开，因为无法验证开发者」或来自身份不明的开发者，请右键点 `start_mac.command`，选择「打开」，再确认打开。
+4. 如果没有 Python 3，请到 https://www.python.org/downloads/macos/ 安装 Python 3.10 或更高版本（官方安装包自带 Tkinter）。如果 Python 是用 Homebrew 安装的，并且提示缺少 Tkinter，请运行 `brew install python-tk`。
+
+也可以在「终端」里进入本文件夹，运行 `python3 -m renamer`。
+
+打开后：点「选择…」选文件夹 → 选改名方式和设置 → 看预览 → 点「执行重命名」并确认数量。
 
 ## 改名方式和例子
 
@@ -55,12 +72,13 @@
 
 ## 安全与撤销
 
-- 检查 Windows 不允许的字符 `< > : " / \ | ? *`、以点或空格结尾、空文件名，以及 Windows 保留名称 `CON`、`PRN`、`AUX`、`NUL`、`COM1`–`COM9`、`LPT1`–`LPT9`。
-- 冲突检查不区分大小写（和 Windows 一致），包括多个文件改成同一个名字，以及和文件夹里不参与改名的文件或子文件夹重名。默认情况下，只要有冲突或不合法名称就**不执行**。
+- 自动跳过系统文件 `.DS_Store`（macOS）、`Thumbs.db` 和 `desktop.ini`（Windows），不会给它们改名。
+- 检查 Windows 和 macOS 都不允许的字符 `< > : " / \ | ? *`、以点或空格结尾、空文件名，以及 Windows 保留名称 `CON`、`PRN`、`AUX`、`NUL`、`COM1`–`COM9`、`LPT1`–`LPT9`。
+- 冲突检查不区分大小写（Windows 和 macOS 默认都不区分大小写），并会先统一中文和重音字符的 Unicode 写法（NFC/NFD），所以 macOS 上看起来相同的文件名也能正确发现冲突和配对。包括多个文件改成同一个名字，以及和文件夹里不参与改名的文件或子文件夹重名。默认情况下，只要有冲突或不合法名称就**不执行**。
 - 勾选「冲突时自动加 _1、_2」后，重名的文件会自动改成 `名字_1.ext`、`名字_2.ext`。
 - 执行前会弹出确认框，显示将要重命名的文件数量。
 - 采用两步改名（先改成临时名，再改成最终名），所以 `1.jpg` 和 `2.jpg` 互换名字这类情况也不会互相覆盖或失败。
-- 每次执行后，会在该文件夹里保存撤销记录 `.win_batch_rename_undo.json`（会保留多次记录）。点「撤销上次」可一步步撤回；如果恢复时发现原名已被别的文件占用，会拒绝撤销，不会覆盖。这个记录文件可以在不需要时手动删除。
+- 每次执行后，会在该文件夹里保存撤销记录 `.batch_rename_undo.json`（会保留多次记录）。点「撤销上次」可一步步撤回；如果恢复时发现原名已被别的文件占用，会拒绝撤销，不会覆盖。这个记录文件可以在不需要时手动删除。
 
 ## 命令行用法
 
@@ -76,7 +94,7 @@
 
 ## 设计参考
 
-这个工具参考了 GitHub 上几个常见的批量重命名开源项目，把它们最实用的优点合进一个简单的 Windows 多格式工具：
+这个工具参考了 GitHub 上几个常见的批量重命名开源项目，把它们最实用的优点合进一个简单的 Windows / macOS 多格式工具：
 
 - [ayoisaiah/f2](https://github.com/ayoisaiah/f2)：执行前严格检查冲突、可自动解决冲突、支持撤销。本工具采用了「先预览检查、默认遇冲突不执行、可选自动加 `_1`、`_2`」和撤销记录。
 - [microsoft/PowerToys](https://github.com/microsoft/PowerToys) 里的 PowerRename：Windows 上的查找替换、正则、预览和大小写转换。本工具借鉴了它的预览和大小写整理。
@@ -84,12 +102,12 @@
 - [ismaelgv/rnr](https://github.com/ismaelgv/rnr)：正则替换和用记录文件撤销。
 - [cyhuajuan/FreeReNamer](https://github.com/cyhuajuan/FreeReNamer)、[ilgnefz/once_power](https://github.com/ilgnefz/once_power)：中文界面、不用写正则也能完成常见改名的易用思路。
 
-在这些基础上，本工具加上了针对多格式的「同名不同格式共用序号」，并保持界面简单、零第三方依赖。
+在这些基础上，本工具加上了针对多格式的「同名不同格式共用序号」，并保持界面简单、零第三方依赖，Windows 和 macOS 都能用。
 
 ## 测试情况（如实说明）
 
-- 核心改名逻辑在 Linux 上用 `pytest` 测试，全部通过（40 项），覆盖多格式、扩展名过滤、自然排序、序号、共用序号、查找替换（普通和正则）、前后缀、模板占位符、大小写和空格整理、Windows 非法字符和保留名称、不区分大小写的冲突检查、自动加后缀、互换改名、多次撤销、跳过撤销记录文件和命令行。
-- 图形界面在 Linux 的虚拟显示环境中打开并操作过（预览、执行、切换语言、撤销），**但还没有在真实的 Windows 电脑上测试过**。
+- 核心改名逻辑在 Linux 上用 `pytest` 测试，全部通过，覆盖多格式、扩展名过滤、自然排序、序号、共用序号、查找替换（普通和正则）、前后缀、模板占位符、大小写和空格整理、Windows 非法字符和保留名称、不区分大小写的冲突检查、自动加后缀、互换改名、多次撤销、跳过撤销记录文件和命令行。
+- 图形界面在 Linux 的虚拟显示环境中打开并操作过（预览、执行、切换语言、撤销），macOS 启动脚本只在 Linux 上做了语法和缺少 Tkinter 时的提示检查，**还没有在真实的 Windows 电脑和真实的 macOS 电脑上测试过**。
 - 运行测试：`python -m pytest`（pytest 需要另外安装，工具本身运行不需要）。
 
 ## 许可证

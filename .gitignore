@@ -10,4 +10,5 @@ env/
 .DS_Store
 Thumbs.db
 desktop.ini
+.batch_rename_undo.json
 .win_batch_rename_undo.json
