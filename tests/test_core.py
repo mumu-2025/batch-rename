@@ -80,6 +80,29 @@ def test_natural_sort():
     assert sorted(xs, key=natural_key) == ["1.jpg", "2.jpg", "10.jpg", "a9", "a10"]
 
 
+def test_natural_sort_unicode_digits():
+    for prefix in ("①", "²", "镜头", "①-"):
+        xs = [prefix + "10.png", prefix + "2.png"]
+        assert sorted(xs, key=natural_key) == xs[::-1]
+    assert natural_key("镜头０２.png") == natural_key("镜头2.png")
+
+
+@pytest.mark.parametrize("order", ["name", "mtime", "ext", "size"])
+def test_circled_prefix_paired_preview(tmp_path, order):
+    files = ["①10.mp4", "①10.srt", "①2.mp4", "①2.srt"]
+    for name in files:
+        path = tmp_path / name
+        path.touch()
+        os.utime(path, (1700000000, 1700000000))
+    plan = build_plan(tmp_path, RenameOptions(prefix="PV", group_by_stem=True, sort_by=order))
+    assert plan.executable
+    assert mapping(plan) == {
+        "①2.mp4": "PV_001.mp4", "①2.srt": "PV_001.srt",
+        "①10.mp4": "PV_002.mp4", "①10.srt": "PV_002.srt",
+    }
+    assert names(tmp_path) == sorted(files)
+
+
 def test_sort_options(tmp_path):
     make(tmp_path, ["b.txt", "a.jpg", "c.png"])
     now = time.time()
