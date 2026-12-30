@@ -139,7 +139,8 @@ def split_name(filename: str) -> tuple[str, str]:
 
 def natural_key(text: str):
     parts = re.split(r"(\d+)", text)
-    return [(1, int(p), "") if p.isdigit() else (0, 0, p.lower()) for p in parts]
+    # Match \d and int(): circled digits and superscripts are text, not decimal digits.
+    return [(1, int(p), "") if p.isdecimal() else (0, 0, p.lower()) for p in parts]
 
 
 def parse_extensions(text: str) -> set[str]:
